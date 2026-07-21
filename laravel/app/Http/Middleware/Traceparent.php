@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use Closure;
 use Illuminate\Http\Request;
 use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\Span as ApiSpan;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Propagation\ArrayAccessGetterSetter;
@@ -31,6 +32,8 @@ class Traceparent
         $requestCarrier = [];
         $propagator->inject($requestCarrier, ArrayAccessGetterSetter::getInstance());
         app()->instance('traceparent', $requestCarrier['traceparent'] ?? null);
+        app()->instance('trace_id', $span->getContext()->getTraceId());
+        app()->instance('span_id', $span->getContext()->getSpanId());
 
         try {
             $response = $next($request);
@@ -49,6 +52,9 @@ class Traceparent
                     $response->headers->set($header, $responseCarrier[$header]);
                 }
             }
+
+            $currentSpanContext = ApiSpan::getCurrent()->getContext();
+            $response->headers->set('X-Trace-Id', $currentSpanContext->getTraceId());
 
             return $response;
         } catch (\Throwable $e) {

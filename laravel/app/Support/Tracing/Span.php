@@ -4,6 +4,7 @@ namespace App\Support\Tracing;
 
 use Illuminate\Support\Facades\Log;
 use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\Span as ApiSpan;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 
@@ -12,8 +13,12 @@ class Span
     public static function run(string $name, callable $fn, array $meta = [])
     {
         $start = microtime(true);
+        $currentContext = ApiSpan::getCurrent()->getContext();
         $context = [
             'span.name' => $name,
+            'trace_id' => $currentContext->getTraceId(),
+            'parent_span_id' => $currentContext->getSpanId(),
+            'correlation_id' => app()->bound('correlation_id') ? app('correlation_id') : null,
             ...$meta,
         ];
         $span = Globals::tracerProvider()

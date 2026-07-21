@@ -185,6 +185,82 @@ Grafana по умолчанию:
 - `grpc-user-service`
 - `jaeger-all-in-one`
 
+## Payload Tracing
+
+Для `POST`-запросов проект теперь использует двухуровневую схему:
+
+- в traces попадает только безопасная summary payload
+- в logs попадает redacted payload
+
+### Что видно в Jaeger
+
+В spans можно увидеть:
+
+- `payload.field_count`
+- `payload.keys`
+- `payload.size_bytes`
+- `payload.email.masked`
+- `trace_id`
+- `correlation_id`
+
+Это сделано специально:
+
+- Jaeger удобен для навигации по trace
+- большие и чувствительные request body не должны храниться в spans целиком
+
+### Что видно в логах Laravel
+
+Laravel пишет событие:
+
+- `http.request.payload`
+
+В нём есть:
+
+- `trace_id`
+- `span_id`
+- `traceparent`
+- `correlation_id`
+- `payload.redacted`
+
+Это позволяет:
+
+1. найти trace в Jaeger
+2. взять `trace_id`
+3. найти по нему запись в логах Laravel
+
+### Что видно в логах grpc-user-service
+
+Node-сервис пишет событие:
+
+- `grpc request payload`
+
+В нём есть:
+
+- `trace_id`
+- `span_id`
+- `traceparent`
+- `correlation_id`
+- `payload_redacted`
+
+### Какие поля редактируются
+
+Полностью редактируются ключи вроде:
+
+- `password`
+- `token`
+- `secret`
+- `authorization`
+- `cookie`
+- `api_key`
+
+Email не исчезает полностью, а маскируется.
+
+### Где это реализовано
+
+- `laravel/app/Http/Middleware/LogRequestPayload.php`
+- `laravel/app/Support/Logging/PayloadRedactor.php`
+- `grpc-user-service/server.js`
+
 ## Примечания
 
 - `grpc-user-service` использует отдельную таблицу `grpc_users`, а не Laravel-таблицу `users`

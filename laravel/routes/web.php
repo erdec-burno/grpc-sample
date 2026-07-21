@@ -78,9 +78,14 @@ Route::post('/users', function (Request $request) {
         ->createUser($data['name'], $data['email']);
 
     if (($result['ok'] ?? false) === false) {
+        $statusCode = match ($result['code'] ?? null) {
+            \Grpc\STATUS_ALREADY_EXISTS => 409,
+            default => 500,
+        };
+
         return response()->json(
             ['error' => $result['error'] ?? 'Unknown error'],
-            500
+            $statusCode
         );
     }
 

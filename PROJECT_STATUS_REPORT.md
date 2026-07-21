@@ -99,6 +99,17 @@ Laravel реально вызывает gRPC-клиент:
 - `postgres` — через `pg_isready`
 - `nginx` стартует после `healthy` состояния `laravel-app`
 
+### 8. Payload logging с trace linkage добавлен
+
+Сейчас для `POST`-запросов есть:
+- безопасная summary payload в spans
+- redacted payload в логах
+- связка через `trace_id`, `span_id`, `traceparent`, `correlation_id`
+
+Это позволяет искать payload не в сырых span attributes целиком, а через связку:
+- `Jaeger` -> `trace_id`
+- `Laravel logs` / `grpc-user-service logs` -> redacted payload
+
 ## Работает, но с ограничением
 
 ### 1. Laravel — это gateway, а не полноценный user backend

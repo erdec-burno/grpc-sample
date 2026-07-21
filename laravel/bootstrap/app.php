@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\CorrelationId;
+use App\Http\Middleware\LogRequestPayload;
 use App\Http\Middleware\Traceparent;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -15,6 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(CorrelationId::class);
         $middleware->append(Traceparent::class);
+        $middleware->append(LogRequestPayload::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

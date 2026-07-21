@@ -58,6 +58,63 @@ function grpcError(code, message) {
   return { code, message };
 }
 
+function isSensitiveKey(key) {
+  const normalized = String(key).toLowerCase();
+  return [
+    'authorization',
+    'cookie',
+    'password',
+    'secret',
+    'token',
+    'api_key',
+  ].some((sensitiveKey) => normalized === sensitiveKey || normalized.includes(sensitiveKey));
+}
+
+function maskEmail(email) {
+  if (typeof email !== 'string' || !email.includes('@')) {
+    return '[REDACTED_EMAIL]';
+  }
+
+  const [localPart, domain] = email.split('@');
+  return `${localPart.slice(0, 2)}${'*'.repeat(Math.max(localPart.length - 2, 0))}@${domain}`;
+}
+
+function redactPayload(value, key = null) {
+  if (key && isSensitiveKey(key)) {
+    return '[REDACTED]';
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => redactPayload(item));
+  }
+
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([itemKey, itemValue]) => [itemKey, redactPayload(itemValue, itemKey)])
+    );
+  }
+
+  if (typeof value !== 'string') {
+    return value;
+  }
+
+  if (key && key.toLowerCase().includes('email')) {
+    return maskEmail(value);
+  }
+
+  return value.length > 256 ? `${value.slice(0, 256)}...[truncated]` : value;
+}
+
+function payloadSummary(payload) {
+  const encoded = JSON.stringify(payload);
+
+  return {
+    'payload.field_count': Object.keys(payload).length,
+    'payload.keys': Object.keys(payload).join(','),
+    'payload.size_bytes': encoded ? Buffer.byteLength(encoded, 'utf8') : 0,
+  };
+}
+
 async function withRpcSpan(call, spanName, attributes, handler) {
   const parentContext = propagation.extract(context.active(), metadataCarrier(call), metadataGetter);
   const traceparent = firstMetadataValue(call, 'traceparent');
@@ -78,11 +135,14 @@ async function withRpcSpan(call, spanName, attributes, handler) {
 
     return context.with(trace.setSpan(parentContext, span), async () => {
       try {
+        const currentSpanContext = span.spanContext();
         console.log(
           JSON.stringify({
             level: 'info',
             message: 'grpc request started',
             span: spanName,
+            trace_id: currentSpanContext.traceId,
+            span_id: currentSpanContext.spanId,
             traceparent,
             correlation_id: correlationId,
             attributes,
@@ -96,6 +156,8 @@ async function withRpcSpan(call, spanName, attributes, handler) {
             level: 'info',
             message: 'grpc request completed',
             span: spanName,
+            trace_id: currentSpanContext.traceId,
+            span_id: currentSpanContext.spanId,
             traceparent,
             correlation_id: correlationId,
             latency_breakdown_ms: {
@@ -111,6 +173,8 @@ async function withRpcSpan(call, spanName, attributes, handler) {
             level: 'error',
             message: 'grpc request failed',
             span: spanName,
+            trace_id: span.spanContext().traceId,
+            span_id: span.spanContext().spanId,
             traceparent,
             correlation_id: correlationId,
             error: error.message,
@@ -296,10 +360,31 @@ server.addService(userPackage.UserService.service, {
           status: 1,
         };
         const buildMs = elapsedMs(buildStart);
+        const requestSummary = payloadSummary(newUser);
+        const redactedPayload = redactPayload(newUser);
 
         const insertStart = performance.now();
 
         try {
+          for (const [attribute, value] of Object.entries(requestSummary)) {
+            span.setAttribute(attribute, value);
+          }
+          span.setAttribute('payload.email.masked', redactedPayload.email);
+
+          console.log(
+            JSON.stringify({
+              level: 'info',
+              message: 'grpc request payload',
+              span: 'UserService/CreateUser',
+              trace_id: span.spanContext().traceId,
+              span_id: span.spanContext().spanId,
+              traceparent: firstMetadataValue(call, 'traceparent'),
+              correlation_id: firstMetadataValue(call, 'x-correlation-id'),
+              ...requestSummary,
+              payload_redacted: redactedPayload,
+            })
+          );
+
           const user = await createUser(newUser);
           const insertMs = elapsedMs(insertStart);
 

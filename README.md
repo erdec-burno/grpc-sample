@@ -82,6 +82,31 @@ Observability-поток:
 - `JAEGER_UI_PORT`
 - `GRAFANA_PORT`
 
+## Protobuf Workflow
+
+Canonical protobuf contract:
+
+- `contracts/user/v1/user.proto`
+
+Текущая модель:
+
+- `Laravel` использует сгенерированные PHP gRPC артефакты из `laravel/app/Grpc`
+- `grpc-user-service` грузит `.proto` на лету через `@grpc/proto-loader`
+
+Правило:
+
+- все изменения API начинаются с `contracts/user/v1/user.proto`
+- после этого для Laravel регенерируются PHP gRPC артефакты
+
+Скрипты генерации:
+
+- PowerShell: `scripts/generate-php-grpc.ps1`
+- sh: `scripts/generate-php-grpc.sh`
+
+Подробности:
+
+- `docs/protobuf-workflow.md`
+
 ## Быстрый старт
 
 1. Подготовьте корневой `.env`
@@ -166,3 +191,44 @@ Grafana по умолчанию:
 - если меняются зависимости Node-сервиса, контейнер `grpc-user-service` нужно пересобирать
 - для `grpc-user-service` в Compose выделен отдельный volume под `/app/node_modules`, чтобы bind mount с кодом не затирал контейнерные зависимости
 - `nginx` зависит от healthy-состояния `laravel-app`, а `laravel-app` — от healthy-состояния `postgres` и `grpc-user-service`
+
+## Tests
+
+Сейчас добавлены feature-тесты для основного HTTP users-flow:
+
+- `GET /users/{id}` успешный сценарий
+- `GET /users/{id}` c `NOT_FOUND`
+- `POST /users` успешный сценарий
+- `POST /users` c duplicate email -> `409`
+
+Файл:
+
+- `laravel/tests/Feature/UserRoutesTest.php`
+
+Текущее ограничение:
+
+- в текущем snapshot проекта `phpunit`, `artisan test` и `pint` не установлены как dev-зависимости
+
+Поэтому сначала из каталога `laravel` нужно установить dev-зависимости:
+
+```bash
+composer require --dev phpunit/phpunit nunomaduro/collision laravel/pint
+```
+
+После этого можно запускать:
+
+```bash
+php vendor/bin/phpunit --filter UserRoutesTest
+```
+
+Или весь набор тестов:
+
+```bash
+php vendor/bin/phpunit
+```
+
+Если после установки dev-зависимостей появится команда `artisan test`, можно использовать и её:
+
+```bash
+php artisan test
+```
